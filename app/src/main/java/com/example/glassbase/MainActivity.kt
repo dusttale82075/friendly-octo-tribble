@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,7 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,64 +37,120 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun GlassDemoScreen() {
-    val params = GlassParams()
-
+fun BackgroundScene() {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF0B1020),
-                        Color(0xFF1B2A4A),
-                        Color(0xFF243B6B),
-                        Color(0xFF0E1628)
+                        Color(0xFF060913),
+                        Color(0xFF101B3D),
+                        Color(0xFF1A2D5C),
+                        Color(0xFF080D1A)
                     ),
                     start = Offset(0f, 0f),
-                    end = Offset(1200f, 2400f)
+                    end = Offset(1300f, 2400f)
                 )
             )
     ) {
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(24.dp, 120.dp)
-                .size(220.dp)
-                .background(Color(0xFF00E5FF).copy(alpha = 0.35f), RoundedCornerShape(48.dp))
+                .offset(24.dp, 96.dp)
+                .size(235.dp)
+                .background(Color(0xFF00E5FF).copy(alpha = 0.68f), RoundedCornerShape(64.dp))
         )
-
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset((-16).dp, 210.dp)
+                .size(150.dp)
+                .background(Color(0xFF0A84FF).copy(alpha = 0.72f), CircleShape)
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(34.dp, 40.dp)
+                .size(width = 170.dp, height = 34.dp)
+                .background(Color(0xFF64D2FF).copy(alpha = 0.78f), RoundedCornerShape(18.dp))
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset((-10).dp, (-230).dp)
+                .size(width = 210.dp, height = 26.dp)
+                .background(Color.White.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .offset((-8).dp, (-60).dp)
+                .size(175.dp)
+                .background(Color(0xFFFF9F0A).copy(alpha = 0.66f), CircleShape)
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .offset((-24).dp, (-160).dp)
-                .size(240.dp)
-                .background(Color(0xFFFF4081).copy(alpha = 0.35f), RoundedCornerShape(48.dp))
+                .offset((-26).dp, (-180).dp)
+                .size(255.dp)
+                .background(Color(0xFFFF2D78).copy(alpha = 0.68f), RoundedCornerShape(74.dp))
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .offset(18.dp, (-86).dp)
+                .size(195.dp)
+                .background(Color(0xFF5E5CE6).copy(alpha = 0.66f), RoundedCornerShape(58.dp))
+        )
+    }
+}
+
+@Composable
+fun GlassDemoScreen() {
+    val params = GlassParams()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        BackgroundScene()
+
+        LiquidGlassOverlay(
+            params = params,
+            backgroundContent = { BackgroundScene() }
         )
 
-        LiquidGlassBox(
-            modifier = Modifier.align(Alignment.Center),
-            size = 300.dp,
-            params = params
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = (-66).dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("GlassBase 1.0", color = Color.White)
-                Text("AGSL pipeline ready", color = Color.White.copy(alpha = 0.8f))
-            }
+            Text(
+                text = "Glass 2.3",
+                color = Color.White,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Fruity Liquid Glass",
+                color = Color.White.copy(alpha = 0.90f),
+                fontSize = 15.sp
+            )
+            Text(
+                text = "Hardware Blur 路 SDF Refraction 路 RGB Dispersion",
+                color = Color.White.copy(alpha = 0.76f),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
 
         Text(
-            text = "blur=${params.blurRadius} refraction=${params.refractionStrength} disp=${params.dispersionStrength}",
-            color = Color.White.copy(alpha = 0.7f),
+            text = "blur=${params.blurRadiusDp} ref=${params.refractionStrength} disp=${params.dispersionStrength}",
+            color = Color.White.copy(alpha = 0.75f),
+            fontSize = 13.sp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 40.dp)
+                .padding(bottom = 42.dp)
         )
     }
 }
