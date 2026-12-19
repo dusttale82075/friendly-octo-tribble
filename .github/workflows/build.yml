@@ -1,9 +1,12 @@
-name: Build Signed Debug APK
+name: Build Signed Visual Novel APK
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -25,7 +28,7 @@ jobs:
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Generate fixed release keystore
+      - name: Ensure fixed keystore
         run: |
           mkdir -p app/keystore
           if [ ! -f app/keystore/release.jks ]; then
@@ -36,6 +39,11 @@ jobs:
               -alias glassbase \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=GlassBase, OU=Dev, O=Personal, L=CN, ST=CN, C=CN"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f app/keystore/release.jks
+            git commit -m "chore: persist fixed release keystore" || true
+            git push || true
           fi
 
       - uses: gradle/actions/setup-gradle@v4
@@ -48,5 +56,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: GlassBase-signed-apk
+          name: HalfUmbrella-VN-signed-apk
           path: app/build/outputs/apk/debug/app-debug.apk

@@ -1,0 +1,89 @@
+NODE start
+旁白：周五晚，游戏社活动室。项目卡在最终文本，唐德被留下改稿，陈某还在敲代码。
+A：前辈，你还不走？
+B：我习惯。
+A：那我陪你。
+B：随你。
+OPT 1：递咖啡
+EFFECT：好感+1
+NEXT：s1_coffee
+OPT 2：安静收拾桌面
+EFFECT：无
+NEXT：s1_quiet
+
+NODE s1_coffee
+旁白：唐德把热咖啡放到陈某手边。陈某停了一下。
+B：谢。
+B：糖多了。
+A：前辈明明喝了。
+B：闭嘴。
+旁白：陈某耳尖微红，继续敲代码。
+NEXT：s2_rain
+
+NODE s1_quiet
+旁白：唐德安静收拾桌面。陈某瞥了他一眼。
+B：明天别迟到。
+A：嗯。
+旁白：活动室只剩键盘声。
+NEXT：s2_rain
+
+NODE s2_rain
+旁白：雨夜，校门口。只有陈某带了一把伞。
+B：你带伞没？
+A：没。
+B：麻烦。
+OPT 1：靠近共伞
+EFFECT：好感+1；flag_伞=1
+NEXT：s3_umbrella
+OPT 2：冲进雨里
+EFFECT：好感-1
+NEXT：s3_run
+
+NODE s3_umbrella
+旁白：伞很小，两人肩膀碰在一起。陈某往旁边让了让。
+B：靠太近。
+A：伞小。
+B：那就走快点。
+旁白：陈某没再让开。
+NEXT：s4_roof
+
+NODE s3_run
+旁白：唐德冲进雨里。陈某追出来，把伞塞给他。
+B：笨蛋。
+A：前辈？
+B：明天感冒别找我请假。
+旁白：陈某转身跑回雨里。
+NEXT：s4_roof
+
+NODE s4_roof
+旁白：周一天台，项目提交成功。风很大。
+B：唐德，你最近总跟着我。
+A：因为
+OPT 1：因为喜欢你
+EFFECT：好感+1；flag_天台=1
+NEXT：end_check
+OPT 2：因为想学东西
+EFFECT：无
+NEXT：end_check
+OPT 3：沉默
+EFFECT：好感-1
+NEXT：end_check
+
+NODE end_check
+COND：好感>=2 && flag_天台==1
+TRUE：END HE
+FALSE：END BE
+
+END HE《半边伞》
+旁白：天台风大。陈某看着远处，沉默几秒。
+B：我也是。
+B：伞下次还我，人别还。
+A：好。
+旁白：两只手在栏杆边碰了一下，没再分开。
+结局：HE《半边伞》
+
+END BE《未读消息》
+B：是吗。那好好学习。
+旁白：陈某转身下楼。唐德手机震动，未读消息：其实我也
+旁白：他追出去时，天台门已经关上。
+结局：BE《未读消息》
