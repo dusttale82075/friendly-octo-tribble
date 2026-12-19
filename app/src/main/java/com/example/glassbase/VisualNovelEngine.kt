@@ -9,13 +9,14 @@ import androidx.compose.runtime.setValue
 enum class VnPhase { DIALOGUE, OPTIONS, ENDING }
 enum class VnScene { CLUB, RAIN, ROOF, HE, BE }
 
-data class VnLine(val speaker: String, val text: String)
+data class VnLine(val speaker: String, val text: String, val speakers: List<String> = emptyList(), val expr: String = "normal", val fx: String = "")
 
 data class VnOption(
     val index: Int,
     val text: String,
     val effects: MutableList<String> = mutableListOf(),
-    var next: String = ""
+    var next: String = "",
+    var cond: String? = null
 )
 
 data class VnNode(
@@ -63,12 +64,7 @@ object VnScriptParser {
                         title = rest
                     }
                     val nodeId = "END $code"
-                    val node = VnNode(
-                        id = nodeId,
-                        isEnd = true,
-                        endCode = code,
-                        endTitle = title
-                    )
+                    val node = VnNode(id = nodeId, isEnd = true, endCode = code, endTitle = title)
                     nodes[nodeId] = node
                     curNode = node
                     curOpt = null
@@ -82,24 +78,22 @@ object VnScriptParser {
                     curNode?.options?.add(opt)
                     curOpt = opt
                 }
+                line.startsWith("OPT_COND") -> {
+                    val body = cutAfterColon(line) ?: ""
+                    if (curOpt != null) curOpt.cond = body
+                }
                 line.startsWith("EFFECT") -> {
                     val body = cutAfterColon(line)
                     if (body != null && curOpt != null) {
                         for (part in body.split("；", ";")) {
                             val p = part.trim()
-                            if (p.isNotEmpty() && p != "无") {
-                                curOpt.effects.add(p)
-                            }
+                            if (p.isNotEmpty() && p != "无") curOpt.effects.add(p)
                         }
                     }
                 }
                 line.startsWith("NEXT") -> {
                     val body = cutAfterColon(line) ?: ""
-                    if (curOpt != null) {
-                        curOpt.next = body
-                    } else if (curNode != null) {
-                        curNode.next = body
-                    }
+                    if (curOpt != null) curOpt.next = body else if (curNode != null) curNode.next = body
                 }
                 line.startsWith("COND") -> {
                     curNode?.cond = cutAfterColon(line) ?: ""
@@ -110,23 +104,58 @@ object VnScriptParser {
                 line.startsWith("FALSE") -> {
                     curNode?.falseTarget = cutAfterColon(line) ?: ""
                 }
+                line.startsWith("FX") -> {
+                    val body = cutAfterColon(line) ?: ""
+                    if (body.isNotEmpty()) {
+                        curNode?.lines?.add(VnLine("FX", body, emptyList(), "normal", body))
+                    }
+                }
                 else -> {
                     val sep = findSepIndex(line)
                     if (sep > 0 && curNode != null) {
                         val sp = line.substring(0, sep).trim()
                         val tx = line.substring(sep + 1).trim()
-                        val mapped = when (sp) {
-                            "A" -> "唐德"
-                            "B" -> "陈某"
-                            "C" -> "张某茹"
-                            else -> sp
-                        }
-                        curNode.lines.add(VnLine(mapped, tx))
+                        val expr = parseExpr(sp)
+                        val speakers = parseSpeakers(sp)
+                        val mapped = if (speakers.isNotEmpty()) speakers.joinToString(" & ") else sp
+                        curNode.lines.add(VnLine(mapped, tx, speakers, expr, ""))
                     }
                 }
             }
         }
         return nodes
+    }
+
+    private fun parseExpr(raw: String): String {
+        val l = raw.indexOf("[")
+        val r = raw.indexOf("]")
+        if (l >= 0 && r > l) {
+            return raw.substring(l + 1, r).trim()
+        }
+        return "normal"
+    }
+
+    private fun parseSpeakers(raw: String): List<String> {
+        var s = raw.trim()
+        val l = s.indexOf("[")
+        if (l >= 0) s = s.substring(0, l).trim()
+        if (s.isEmpty() || s == "旁白" || s == "结局") return emptyList()
+        if (s == "AB" || s == "BA") return listOf("唐德", "陈某")
+        if (s == "AC" || s == "CA") return listOf("唐德", "张某茹")
+        if (s == "BC" || s == "CB") return listOf("陈某", "张某茹")
+        if (s == "ABC" || s == "ACB" || s == "BAC") return listOf("唐德", "陈某", "张某茹")
+        val tokens = s.split("&", "+", "、", ",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+        val out = ArrayList<String>()
+        for (tk in tokens) {
+            val name = when (tk) {
+                "A", "唐德", "唐德智宏" -> "唐德"
+                "B", "陈某" -> "陈某"
+                "C", "张某茹", "张" -> "张某茹"
+                else -> null
+            }
+            if (name != null && !out.contains(name)) out.add(name)
+        }
+        return out
     }
 
     private fun findSepIndex(s: String): Int {
@@ -154,6 +183,11 @@ class VisualNovelEngine(rawScript: String) {
     var activeScene by mutableStateOf(VnScene.CLUB)
     var currentEndCode by mutableStateOf("")
     var currentEndTitle by mutableStateOf("")
+    var visibleSpeakers by mutableStateOf<Set<String>>(emptySet())
+    var currentExpr by mutableStateOf("normal")
+    var fxTick by mutableStateOf(0)
+    var lastFx by mutableStateOf("")
+    var canRollback by mutableStateOf(false)
 
     val vars = mutableStateMapOf(
         "好感" to 0,
@@ -166,9 +200,10 @@ class VisualNovelEngine(rawScript: String) {
     var effectBannerTick by mutableStateOf(0)
 
     private var lastRecordedKey = ""
+    private val undoStack = mutableListOf<String>()
 
     init {
-        gotoNode("start")
+        gotoNode("start", pushUndo = false)
     }
 
     fun currentNode(): VnNode? = nodes[currentNodeId]
@@ -180,12 +215,33 @@ class VisualNovelEngine(rawScript: String) {
         vars["flag_天台"] = 0
         vars["flag_张"] = 0
         history.clear()
+        undoStack.clear()
+        visibleSpeakers = emptySet()
+        currentExpr = "normal"
         lastRecordedKey = ""
         effectBanner = ""
-        gotoNode("start")
+        canRollback = false
+        gotoNode("start", pushUndo = false)
     }
 
-    fun gotoNode(id: String) {
+    private fun pushUndo() {
+        try {
+            undoStack.add(saveToJson())
+            if (undoStack.size > 40) undoStack.removeAt(0)
+            canRollback = undoStack.isNotEmpty()
+        } catch (_: Exception) {}
+    }
+
+    fun rollback(): Boolean {
+        if (undoStack.isEmpty()) return false
+        val json = undoStack.removeAt(undoStack.size - 1)
+        val ok = loadFromJson(json)
+        canRollback = undoStack.isNotEmpty()
+        return ok
+    }
+
+    fun gotoNode(id: String, pushUndo: Boolean = true) {
+        if (pushUndo) pushUndo()
         val node = nodes[id]
         if (node == null) {
             phase = VnPhase.ENDING
@@ -204,14 +260,28 @@ class VisualNovelEngine(rawScript: String) {
             phase = VnPhase.DIALOGUE
             recordCurrentLine()
         }
+        syncLineState()
     }
 
     fun nextLine() {
         val node = currentNode() ?: return
         if (phase != VnPhase.DIALOGUE) return
+        val cur = currentLine()
+        if (cur != null && cur.speaker == "FX") {
+            if (lineIndex + 1 < node.lines.size) {
+                lineIndex++
+                recordCurrentLine()
+                syncLineState()
+            } else {
+                resolveNodeEnd()
+            }
+            return
+        }
         if (lineIndex + 1 < node.lines.size) {
+            pushUndo()
             lineIndex++
             recordCurrentLine()
+            syncLineState()
         } else {
             resolveNodeEnd()
         }
@@ -224,7 +294,10 @@ class VisualNovelEngine(rawScript: String) {
             return
         }
         when {
-            node.options.isNotEmpty() -> phase = VnPhase.OPTIONS
+            node.options.isNotEmpty() -> {
+                phase = VnPhase.OPTIONS
+                syncLineState()
+            }
             node.cond != null -> {
                 val ok = evalCondition(node.cond!!, vars)
                 val target = if (ok) node.trueTarget else node.falseTarget
@@ -237,21 +310,68 @@ class VisualNovelEngine(rawScript: String) {
     }
 
     fun selectOption(opt: VnOption) {
+        pushUndo()
         val logs = applyEffects(opt.effects, vars)
         if (logs.isNotEmpty()) {
             effectBanner = logs.joinToString("  ")
             effectBannerTick++
         }
         history.add(HistoryEntry("选择", "▶ ${opt.text}"))
-        gotoNode(opt.next)
+        gotoNode(opt.next, pushUndo = false)
+    }
+
+    fun availableOptions(): List<VnOption> {
+        val node = currentNode() ?: return emptyList()
+        return node.options.filter { opt ->
+            val c = opt.cond
+            if (c.isNullOrEmpty()) true else evalCondition(c, vars)
+        }
     }
 
     private fun recordCurrentLine() {
         val line = currentLine() ?: return
+        if (line.speaker == "FX") return
         val key = "${currentNodeId}#${lineIndex}"
         if (key != lastRecordedKey) {
             lastRecordedKey = key
             history.add(HistoryEntry(line.speaker, line.text))
+        }
+    }
+
+    private fun syncLineState() {
+        val line = currentLine()
+        if (line == null) {
+            visibleSpeakers = emptySet()
+            currentExpr = "normal"
+            return
+        }
+        if (line.speaker == "FX") {
+            lastFx = line.fx
+            fxTick++
+            currentExpr = "normal"
+            return
+        }
+        currentExpr = line.expr
+        if (line.speakers.isNotEmpty()) {
+            visibleSpeakers = line.speakers.toSet()
+            return
+        }
+        val known = listOf("唐德", "陈某", "张某茹")
+        val mentioned = known.filter { line.text.contains(it) }
+        if (mentioned.isNotEmpty()) {
+            visibleSpeakers = mentioned.toSet()
+        } else if (visibleSpeakers.isEmpty()) {
+            visibleSpeakers = defaultSpeakersForNode(currentNodeId)
+        }
+    }
+
+    private fun defaultSpeakersForNode(id: String): Set<String> {
+        return when {
+            id.contains("zhang") -> setOf("唐德", "张某茹")
+            id.contains("umbrella") || id.contains("run") -> setOf("唐德", "陈某")
+            id.startsWith("END HE") -> setOf("唐德", "陈某", "张某茹")
+            id.startsWith("END BE") -> setOf("唐德", "陈某")
+            else -> setOf("唐德", "陈某")
         }
     }
 
@@ -321,7 +441,7 @@ class VisualNovelEngine(rawScript: String) {
         return out
     }
 
-    private fun evalCondition(cond: String, map: Map<String, Int>): Boolean {
+    fun evalCondition(cond: String, map: Map<String, Int> = vars): Boolean {
         return evalOr(cond.replace(" ", ""), map)
     }
 
@@ -359,9 +479,7 @@ class VisualNovelEngine(rawScript: String) {
             if (!wraps) break
             s = s.substring(1, s.length - 1).trim()
         }
-        if (s.contains("||") || s.contains("&&")) {
-            return evalOr(s, map)
-        }
+        if (s.contains("||") || s.contains("&&")) return evalOr(s, map)
         return evalAtom(s, map)
     }
 
@@ -465,6 +583,7 @@ class VisualNovelEngine(rawScript: String) {
                 }
             }
             lastRecordedKey = "${currentNodeId}#${lineIndex}"
+            syncLineState()
             true
         } catch (e: Exception) {
             false

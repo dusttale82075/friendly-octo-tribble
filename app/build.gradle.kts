@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.glassbase"
         minSdk = 33
         targetSdk = 35
-        versionCode = 22
-        versionName = "VN 2.0 Landscape"
+        versionCode = 24
+        versionName = "VN 4.0 Gal"
     }
 
     signingConfigs {
