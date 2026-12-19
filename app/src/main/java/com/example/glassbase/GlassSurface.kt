@@ -22,10 +22,13 @@ import androidx.compose.ui.unit.dp
 private const val AGSL_LIQUID_GLASS = """
 uniform shader content;
 uniform float2 uSize;
-uniform float2 uGlassCenter;
-uniform float2 uGlassHalfSize;
+uniform float2 uCardCenter;
+uniform float2 uCardHalf;
+uniform float uCardRadius;
+uniform float2 uBarCenter;
+uniform float2 uBarHalf;
+uniform float uBarRadius;
 uniform float2 uTouch;
-uniform float uRadius;
 uniform float uRefraction;
 uniform float uDispersion;
 uniform float uFresnel;
@@ -39,59 +42,75 @@ float sdRoundRect(float2 p, float2 b, float r) {
 }
 
 float2 calcNormal(float2 p, float2 b, float r) {
-    float eps = 1.5;
-    float dx = sdRoundRect(p + float2(eps, 0.0), b, r) - sdRoundRect(p - float2(eps, 0.0), b, r);
-    float dy = sdRoundRect(p + float2(0.0, eps), b, r) - sdRoundRect(p - float2(0.0, eps), b, r);
+    float e = 1.2;
+    float dx = sdRoundRect(p + float2(e, 0.0), b, r) - sdRoundRect(p - float2(e, 0.0), b, r);
+    float dy = sdRoundRect(p + float2(0.0, e), b, r) - sdRoundRect(p - float2(0.0, e), b, r);
     float2 g = float2(dx, dy);
     float l = length(g);
     return l > 0.0001 ? g / l : float2(0.0, 0.0);
 }
 
-half4 main(float2 fragCoord) {
-    float2 p = fragCoord - uGlassCenter;
-    float d = sdRoundRect(p, uGlassHalfSize, uRadius);
-
-    if (d > 2.0) {
+half4 shadeGlass(float2 fragCoord, float2 center, float2 halfSize, float radius) {
+    float2 p = fragCoord - center;
+    float d = sdRoundRect(p, halfSize, radius);
+    if (d > 1.5) {
         return half4(0.0, 0.0, 0.0, 0.0);
     }
 
-    float alpha = smoothstep(2.0, -1.0, d);
-    float2 n = calcNormal(p, uGlassHalfSize, uRadius);
+    float alpha = 1.0 - smoothstep(-0.5, 1.5, d);
+    float fromEdge = max(-d, 0.0);
+    float2 n = calcNormal(p, halfSize, radius);
 
-    float edgeBand = clamp(min(uGlassHalfSize.x, uGlassHalfSize.y) * 0.22, 28.0, 95.0);
-    float distInside = clamp(-d, 0.0, edgeBand);
-    float rim = 1.0 - smoothstep(0.0, edgeBand, distInside);
-    float rim2 = rim * rim;
+    float bend = pow(1.0 - smoothstep(0.0, 58.0, fromEdge), 2.4);
+    float2 refrCoord = fragCoord - n * bend * uRefraction * 360.0;
+    float2 lo = float2(1.0, 1.0);
+    float2 hi = uSize - float2(1.0, 1.0);
+    refrCoord = clamp(refrCoord, lo, hi);
 
-    float2 refractCoord = fragCoord - n * rim2 * uRefraction * 190.0;
-    float dispPx = rim2 * uDispersion * 150.0;
+    float dispMask = 1.0 - smoothstep(0.0, 9.0, fromEdge);
+    float dispPx = dispMask * uDispersion * 140.0;
 
-    half4 cr = content.eval(refractCoord + n * dispPx);
-    half4 cg = content.eval(refractCoord);
-    half4 cb = content.eval(refractCoord - n * dispPx);
-    float3 glassRgb = float3(cr.r, cg.g, cb.b);
+    float2 cR = clamp(refrCoord + n * dispPx, lo, hi);
+    float2 cG = refrCoord;
+    float2 cB = clamp(refrCoord - n * dispPx, lo, hi);
 
-    float luma = dot(glassRgb, float3(0.299, 0.587, 0.114));
-    glassRgb = mix(float3(luma, luma, luma), glassRgb, 1.18);
-    glassRgb *= 1.08;
-    glassRgb = mix(glassRgb, float3(0.90, 0.96, 1.0), 0.10 + rim * 0.10);
+    half4 cr = content.eval(cR);
+    half4 cg = content.eval(cG);
+    half4 cb = content.eval(cB);
+    float3 rgb = float3(cr.r, cg.g, cb.b);
 
-    float2 light1 = normalize(float2(-0.5, -0.866));
-    float2 light2 = normalize(float2(0.55, 0.835));
-    float specTop = pow(max(rim, 0.0), 1.7) * max(dot(n, light1), 0.0) * uFresnel;
-    float specBottom = pow(max(rim, 0.0), 2.3) * max(dot(n, light2), 0.0) * uFresnel * 0.65;
-    float innerGlow = smoothstep(-26.0, 0.0, d) * 0.22;
+    float luma = dot(rgb, float3(0.299, 0.587, 0.114));
+    rgb = mix(float3(luma, luma, luma), rgb, 1.14);
+    rgb *= 0.94;
+    rgb = mix(rgb, rgb * float3(0.92, 0.97, 1.06), 0.25);
+
+    float topDark = (1.0 - smoothstep(0.0, 14.0, fromEdge)) * max(-n.y, 0.0);
+    rgb *= 1.0 - topDark * 0.16;
+
+    float topSpec = (1.0 - smoothstep(0.0, 3.2, fromEdge)) * smoothstep(0.15, 0.85, max(-n.y, 0.0));
+    float bottomSpec = (1.0 - smoothstep(0.0, 4.2, fromEdge)) * smoothstep(0.15, 0.85, max(n.y, 0.0));
+    float sideSpec = (1.0 - smoothstep(0.0, 2.4, fromEdge)) * (1.0 - abs(n.y)) * 0.25;
+
+    rgb += float3(1.0, 0.98, 0.95) * topSpec * (0.85 * uFresnel);
+    rgb += float3(0.85, 0.93, 1.0) * bottomSpec * (0.30 * uFresnel);
+    rgb += float3(1.0, 0.98, 0.95) * sideSpec * (0.50 * uFresnel);
+
+    float contour = (1.0 - smoothstep(0.0, 2.2, abs(d))) * 0.22;
+    rgb = mix(rgb, float3(1.0, 1.0, 1.0), contour);
 
     float2 td = fragCoord - uTouch;
-    float touchGlow = exp(-dot(td, td) / max(uTouchRadius * uTouchRadius, 1.0)) * uTouchActive * uTouchStrength;
+    float touch = exp(-dot(td, td) / max(uTouchRadius * uTouchRadius, 1.0)) * uTouchActive * uTouchStrength;
+    rgb += float3(0.90, 0.97, 1.0) * touch * 0.45;
 
-    float3 highlight = float3(1.0, 0.99, 0.96) * (specTop + specBottom + innerGlow + touchGlow);
-    float3 finalRgb = glassRgb + highlight;
+    return half4(half3(rgb), half(alpha));
+}
 
-    float contour = smoothstep(-5.0, 0.0, d) * smoothstep(2.0, 0.0, d) * 0.20;
-    finalRgb = mix(finalRgb, float3(1.0, 1.0, 1.0), contour);
-
-    return half4(half3(finalRgb), half(alpha));
+half4 main(float2 fragCoord) {
+    half4 card = shadeGlass(fragCoord, uCardCenter, uCardHalf, uCardRadius);
+    if (card.a > 0.001) {
+        return card;
+    }
+    return shadeGlass(fragCoord, uBarCenter, uBarHalf, uBarRadius);
 }
 """
 
@@ -114,7 +133,6 @@ fun LiquidGlassOverlay(
                     touch = down.position
                     active = true
                     down.consume()
-
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull() ?: break
@@ -131,17 +149,23 @@ fun LiquidGlassOverlay(
                 val w = size.width.coerceAtLeast(1f)
                 val h = size.height.coerceAtLeast(1f)
 
-                val cx = w * 0.5f
-                val cy = h * 0.44f
-                val hw = params.glassWidthDp.dp.toPx() * 0.5f
-                val hh = params.glassHeightDp.dp.toPx() * 0.5f
-                val radiusPx = params.cornerRadiusDp.dp.toPx().coerceAtMost(minOf(hw, hh))
+                val cardCy = h * 0.38f
+                val cardHw = 150.dp.toPx()
+                val cardHh = 155.dp.toPx()
+                val cardR = params.cardRadiusDp.dp.toPx()
+
+                val barHh = 31.dp.toPx()
+                val barHw = minOf(w * 0.5f - 16.dp.toPx(), 190.dp.toPx()).coerceAtLeast(80.dp.toPx())
+                val barCy = h - 24.dp.toPx() - barHh
 
                 shader.setFloatUniform("uSize", w, h)
-                shader.setFloatUniform("uGlassCenter", cx, cy)
-                shader.setFloatUniform("uGlassHalfSize", hw, hh)
+                shader.setFloatUniform("uCardCenter", w * 0.5f, cardCy)
+                shader.setFloatUniform("uCardHalf", cardHw, cardHh)
+                shader.setFloatUniform("uCardRadius", cardR)
+                shader.setFloatUniform("uBarCenter", w * 0.5f, barCy)
+                shader.setFloatUniform("uBarHalf", barHw, barHh)
+                shader.setFloatUniform("uBarRadius", barHh)
                 shader.setFloatUniform("uTouch", touch.x, touch.y)
-                shader.setFloatUniform("uRadius", radiusPx)
                 shader.setFloatUniform("uRefraction", params.refractionStrength)
                 shader.setFloatUniform("uDispersion", params.dispersionStrength)
                 shader.setFloatUniform("uFresnel", params.fresnelStrength)
@@ -150,15 +174,9 @@ fun LiquidGlassOverlay(
                 shader.setFloatUniform("uTouchActive", if (active) 1f else 0f)
 
                 val blurPx = params.blurRadiusDp.dp.toPx()
-                val blur = RenderEffect.createBlurEffect(
-                    blurPx,
-                    blurPx,
-                    Shader.TileMode.CLAMP
-                )
+                val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
                 val runtime = RenderEffect.createRuntimeShaderEffect(shader, "content")
-                renderEffect = RenderEffect
-                    .createChainEffect(runtime, blur)
-                    .asComposeRenderEffect()
+                renderEffect = RenderEffect.createChainEffect(runtime, blur).asComposeRenderEffect()
             }
     ) {
         backgroundContent()
