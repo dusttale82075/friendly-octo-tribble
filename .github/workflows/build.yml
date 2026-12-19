@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: Build Signed Debug APK
 
 on:
   push:
@@ -25,15 +25,28 @@ jobs:
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
+      - name: Generate fixed release keystore
+        run: |
+          mkdir -p app/keystore
+          if [ ! -f app/keystore/release.jks ]; then
+            keytool -genkeypair -v \
+              -keystore app/keystore/release.jks \
+              -storepass glassbase123 \
+              -keypass glassbase123 \
+              -alias glassbase \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=GlassBase, OU=Dev, O=Personal, L=CN, ST=CN, C=CN"
+          fi
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
 
-      - name: Build Debug APK
+      - name: Build Signed APK
         run: gradle assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: GlassBase-debug-apk
+          name: GlassBase-signed-apk
           path: app/build/outputs/apk/debug/app-debug.apk

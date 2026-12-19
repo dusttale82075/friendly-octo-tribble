@@ -64,49 +64,49 @@ fun BackgroundScene() {
                 .align(Alignment.TopStart)
                 .offset(20.dp, 80.dp)
                 .size(220.dp)
-                .background(Color(0xFF00C8FF).copy(alpha = 0.75f), RoundedCornerShape(58.dp))
+                .background(Color(0xFF00C8FF).copy(alpha = 0.78f), RoundedCornerShape(58.dp))
         )
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .offset((-18).dp, 220.dp)
                 .size(160.dp)
-                .background(Color(0xFF0A6CFF).copy(alpha = 0.78f), CircleShape)
+                .background(Color(0xFF0A6CFF).copy(alpha = 0.82f), CircleShape)
         )
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .offset(26.dp, 30.dp)
                 .size(width = 150.dp, height = 30.dp)
-                .background(Color(0xFF64D2FF).copy(alpha = 0.80f), RoundedCornerShape(16.dp))
+                .background(Color(0xFF64D2FF).copy(alpha = 0.84f), RoundedCornerShape(16.dp))
         )
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .offset((-10).dp, (-20).dp)
                 .size(170.dp)
-                .background(Color(0xFFFF9F0A).copy(alpha = 0.72f), CircleShape)
+                .background(Color(0xFFFF9F0A).copy(alpha = 0.78f), CircleShape)
         )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .offset((-20).dp, (-150).dp)
                 .size(230.dp)
-                .background(Color(0xFFFF2D78).copy(alpha = 0.72f), RoundedCornerShape(70.dp))
+                .background(Color(0xFFFF2D78).copy(alpha = 0.78f), RoundedCornerShape(70.dp))
         )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .offset(22.dp, (-80).dp)
                 .size(180.dp)
-                .background(Color(0xFF5E5CE6).copy(alpha = 0.72f), RoundedCornerShape(52.dp))
+                .background(Color(0xFF5E5CE6).copy(alpha = 0.78f), RoundedCornerShape(52.dp))
         )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .offset(0.dp, (-150).dp)
                 .size(width = 210.dp, height = 26.dp)
-                .background(Color.White.copy(alpha = 0.48f), RoundedCornerShape(14.dp))
+                .background(Color.White.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
         )
     }
 }
@@ -137,18 +137,18 @@ fun GlassDemoScreen() {
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "Glass 3.0",
+                    text = "Glass 3.1",
                     color = Color.White,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Kuaian Style Capsule",
+                    text = "Liquid Refractive Glass",
                     color = Color.White.copy(alpha = 0.90f),
                     fontSize = 15.sp
                 )
                 Text(
-                    text = "Meniscus | Chromatic Edge | Clear Glass",
+                    text = "Inward Fold | Thin Chromatic Rim | Clear Lens",
                     color = Color.White.copy(alpha = 0.72f),
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = 8.dp)
