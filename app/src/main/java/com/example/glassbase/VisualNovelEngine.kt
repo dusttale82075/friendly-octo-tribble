@@ -7,13 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 enum class VnPhase { DIALOGUE, OPTIONS, ENDING }
-
 enum class VnScene { CLUB, RAIN, ROOF, HE, BE }
 
-data class VnLine(
-    val speaker: String,
-    val text: String
-)
+data class VnLine(val speaker: String, val text: String)
 
 data class VnOption(
     val index: Int,
@@ -106,16 +102,13 @@ object VnScriptParser {
                     }
                 }
                 line.startsWith("COND") -> {
-                    val body = cutAfterColon(line) ?: ""
-                    curNode?.cond = body
+                    curNode?.cond = cutAfterColon(line) ?: ""
                 }
                 line.startsWith("TRUE") -> {
-                    val body = cutAfterColon(line) ?: ""
-                    curNode?.trueTarget = body
+                    curNode?.trueTarget = cutAfterColon(line) ?: ""
                 }
                 line.startsWith("FALSE") -> {
-                    val body = cutAfterColon(line) ?: ""
-                    curNode?.falseTarget = body
+                    curNode?.falseTarget = cutAfterColon(line) ?: ""
                 }
                 else -> {
                     val sep = findSepIndex(line)
@@ -125,6 +118,7 @@ object VnScriptParser {
                         val mapped = when (sp) {
                             "A" -> "唐德"
                             "B" -> "陈某"
+                            "C" -> "张某茹"
                             else -> sp
                         }
                         curNode.lines.add(VnLine(mapped, tx))
@@ -164,7 +158,8 @@ class VisualNovelEngine(rawScript: String) {
     val vars = mutableStateMapOf(
         "好感" to 0,
         "flag_伞" to 0,
-        "flag_天台" to 0
+        "flag_天台" to 0,
+        "flag_张" to 0
     )
     val history = mutableStateListOf<HistoryEntry>()
     var effectBanner by mutableStateOf("")
@@ -177,13 +172,13 @@ class VisualNovelEngine(rawScript: String) {
     }
 
     fun currentNode(): VnNode? = nodes[currentNodeId]
-
     fun currentLine(): VnLine? = currentNode()?.lines?.getOrNull(lineIndex)
 
     fun restart() {
         vars["好感"] = 0
         vars["flag_伞"] = 0
         vars["flag_天台"] = 0
+        vars["flag_张"] = 0
         history.clear()
         lastRecordedKey = ""
         effectBanner = ""
@@ -229,27 +224,15 @@ class VisualNovelEngine(rawScript: String) {
             return
         }
         when {
-            node.options.isNotEmpty() -> {
-                phase = VnPhase.OPTIONS
-            }
+            node.options.isNotEmpty() -> phase = VnPhase.OPTIONS
             node.cond != null -> {
                 val ok = evalCondition(node.cond!!, vars)
                 val target = if (ok) node.trueTarget else node.falseTarget
-                if (target != null) {
-                    gotoNode(target)
-                } else {
-                    phase = VnPhase.ENDING
-                }
+                if (target != null) gotoNode(target) else phase = VnPhase.ENDING
             }
-            node.next != null -> {
-                gotoNode(node.next!!)
-            }
-            node.isEnd -> {
-                phase = VnPhase.ENDING
-            }
-            else -> {
-                phase = VnPhase.ENDING
-            }
+            node.next != null -> gotoNode(node.next!!)
+            node.isEnd -> phase = VnPhase.ENDING
+            else -> phase = VnPhase.ENDING
         }
     }
 
@@ -277,7 +260,7 @@ class VisualNovelEngine(rawScript: String) {
             nodeId.startsWith("END HE") -> VnScene.HE
             nodeId.startsWith("END BE") -> VnScene.BE
             nodeId.contains("roof") || nodeId.contains("end_check") -> VnScene.ROOF
-            nodeId.contains("rain") || nodeId.contains("umbrella") || nodeId.contains("run") -> VnScene.RAIN
+            nodeId.contains("rain") || nodeId.contains("umbrella") || nodeId.contains("run") || nodeId.contains("zhang") -> VnScene.RAIN
             else -> VnScene.CLUB
         }
     }
@@ -339,21 +322,68 @@ class VisualNovelEngine(rawScript: String) {
     }
 
     private fun evalCondition(cond: String, map: Map<String, Int>): Boolean {
-        val ors = cond.split("||")
-        for (orPart in ors) {
-            val ands = orPart.split("&&")
-            var allOk = true
-            for (raw in ands) {
-                val expr = raw.trim()
-                if (expr.isEmpty()) continue
-                if (!evalAtom(expr, map)) {
-                    allOk = false
-                    break
-                }
-            }
-            if (allOk) return true
-        }
+        return evalOr(cond.replace(" ", ""), map)
+    }
+
+    private fun evalOr(expr: String, map: Map<String, Int>): Boolean {
+        val parts = splitTopLevel(expr, "||")
+        for (p in parts) if (evalAnd(p, map)) return true
         return false
+    }
+
+    private fun evalAnd(expr: String, map: Map<String, Int>): Boolean {
+        val parts = splitTopLevel(expr, "&&")
+        if (parts.isEmpty()) return false
+        for (p in parts) if (!evalAtomGroup(p, map)) return false
+        return true
+    }
+
+    private fun evalAtomGroup(expr: String, map: Map<String, Int>): Boolean {
+        var s = expr.trim()
+        while (s.startsWith("(") && s.endsWith(")")) {
+            var depth = 0
+            var wraps = true
+            var i = 0
+            while (i < s.length) {
+                val tk = s.substring(i, i + 1)
+                if (tk == "(") depth++
+                else if (tk == ")") {
+                    depth--
+                    if (depth == 0 && i < s.length - 1) {
+                        wraps = false
+                        break
+                    }
+                }
+                i++
+            }
+            if (!wraps) break
+            s = s.substring(1, s.length - 1).trim()
+        }
+        if (s.contains("||") || s.contains("&&")) {
+            return evalOr(s, map)
+        }
+        return evalAtom(s, map)
+    }
+
+    private fun splitTopLevel(expr: String, sep: String): List<String> {
+        val out = ArrayList<String>()
+        var depth = 0
+        var start = 0
+        var i = 0
+        while (i <= expr.length - sep.length) {
+            val tk = expr.substring(i, i + 1)
+            if (tk == "(") depth++
+            else if (tk == ")") depth = (depth - 1).coerceAtLeast(0)
+            if (depth == 0 && expr.startsWith(sep, i)) {
+                out.add(expr.substring(start, i).trim())
+                i += sep.length
+                start = i
+                continue
+            }
+            i++
+        }
+        out.add(expr.substring(start).trim())
+        return out.filter { it.isNotEmpty() }
     }
 
     private fun evalAtom(expr: String, map: Map<String, Int>): Boolean {
@@ -376,5 +406,130 @@ class VisualNovelEngine(rawScript: String) {
             }
         }
         return (map[expr] ?: 0) != 0
+    }
+
+    fun saveToJson(): String {
+        val sb = StringBuilder()
+        sb.append("{")
+        sb.append("\"nodeId\":\"${escapeJson(currentNodeId)}\",")
+        sb.append("\"lineIndex\":$lineIndex,")
+        sb.append("\"vars\":{")
+        val vkeys = vars.keys.toList()
+        for (i in vkeys.indices) {
+            val k = vkeys[i]
+            sb.append("\"${escapeJson(k)}\":${vars[k] ?: 0}")
+            if (i < vkeys.size - 1) sb.append(",")
+        }
+        sb.append("},")
+        sb.append("\"history\":[")
+        val hist = history.takeLast(80)
+        for (i in hist.indices) {
+            val h = hist[i]
+            sb.append("{\"speaker\":\"${escapeJson(h.speaker)}\",\"text\":\"${escapeJson(h.text)}\"}")
+            if (i < hist.size - 1) sb.append(",")
+        }
+        sb.append("],")
+        sb.append("\"timestamp\":${System.currentTimeMillis()}")
+        sb.append("}")
+        return sb.toString()
+    }
+
+    fun loadFromJson(json: String): Boolean {
+        return try {
+            val nodeId = extractJsonString(json, "nodeId")
+            val lineIdx = extractJsonInt(json, "lineIndex")
+            val varsJson = extractBalanced(json, "vars", "{", "}")
+            val histJson = extractBalanced(json, "history", "[", "]")
+            if (nodeId.isNullOrEmpty() || !nodes.containsKey(nodeId)) return false
+            vars.clear()
+            parseVars(varsJson).forEach { (k, v) -> vars[k] = v }
+            if (vars["好感"] == null) vars["好感"] = 0
+            if (vars["flag_伞"] == null) vars["flag_伞"] = 0
+            if (vars["flag_天台"] == null) vars["flag_天台"] = 0
+            if (vars["flag_张"] == null) vars["flag_张"] = 0
+            history.clear()
+            parseHistory(histJson).forEach { history.add(it) }
+            currentNodeId = nodeId
+            lineIndex = lineIdx.coerceAtLeast(0)
+            activeScene = resolveScene(nodeId)
+            val node = currentNode()
+            if (node != null) {
+                if (node.isEnd) {
+                    currentEndCode = node.endCode
+                    currentEndTitle = node.endTitle
+                    phase = VnPhase.ENDING
+                } else if (node.lines.isEmpty() && node.options.isNotEmpty()) {
+                    phase = VnPhase.OPTIONS
+                } else {
+                    phase = VnPhase.DIALOGUE
+                }
+            }
+            lastRecordedKey = "${currentNodeId}#${lineIndex}"
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun parseVars(obj: String?): Map<String, Int> {
+        val result = mutableMapOf<String, Int>()
+        if (obj == null) return result
+        val regex = Regex("\"([^\"]+)\"\\s*:\\s*(-?\\d+)")
+        regex.findAll(obj).forEach {
+            result[it.groupValues[1]] = it.groupValues[2].toIntOrNull() ?: 0
+        }
+        return result
+    }
+
+    private fun parseHistory(arr: String?): List<HistoryEntry> {
+        val list = mutableListOf<HistoryEntry>()
+        if (arr == null) return list
+        val regex = Regex("\\{\"speaker\":\"(.*?)\",\"text\":\"(.*?)\"\\}")
+        regex.findAll(arr).forEach {
+            list.add(HistoryEntry(unescapeJson(it.groupValues[1]), unescapeJson(it.groupValues[2])))
+        }
+        return list
+    }
+
+    private fun extractJsonString(json: String, key: String): String? {
+        val regex = Regex("\"$key\"\\s*:\\s*\"(.*?)\"")
+        return regex.find(json)?.groupValues?.get(1)?.let { unescapeJson(it) }
+    }
+
+    private fun extractJsonInt(json: String, key: String): Int {
+        val regex = Regex("\"$key\"\\s*:\\s*(-?\\d+)")
+        return regex.find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    }
+
+    private fun extractBalanced(json: String, key: String, open: String, close: String): String? {
+        val idx = json.indexOf("\"$key\"")
+        if (idx < 0) return null
+        val start = json.indexOf(open, idx)
+        if (start < 0) return null
+        var depth = 0
+        var inStr = false
+        var i = start
+        while (i < json.length) {
+            val tk = json.substring(i, i + 1)
+            val prev = if (i > 0) json.substring(i - 1, i) else ""
+            if (tk == "\"" && prev != "\\") inStr = !inStr
+            if (!inStr) {
+                if (tk == open) depth++
+                else if (tk == close) {
+                    depth--
+                    if (depth == 0) return json.substring(start, i + 1)
+                }
+            }
+            i++
+        }
+        return null
+    }
+
+    private fun escapeJson(s: String): String {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
+    }
+
+    private fun unescapeJson(s: String): String {
+        return s.replace("\\n", "\n").replace("\\r", "\r").replace("\\\"", "\"").replace("\\\\", "\\")
     }
 }
